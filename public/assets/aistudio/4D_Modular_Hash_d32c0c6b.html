@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>4D Modular Hash Analysis Workspace</title>
+    <!-- Three.js via approved cdnjs cloudflare link -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #0a0b10;
+            --panel-bg: rgba(16, 18, 27, 0.85);
+            --accent-primary: #00ffcc;
+            --accent-secondary: #ff007f;
+            --accent-tertiary: #7000ff;
+            --text-main: #f0f4f8;
+            --text-muted: #8a99ad;
+            --border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        .workspace-overlay {
+            position: relative;
+            z-index: 10;
+            pointer-events: none;
+            width: 100%;
+            height: 100%;
+            display: grid;
+            grid-template-columns: 380px 1fr;
+            grid-template-rows: auto 1fr;
+            padding: 20px;
+            gap: 20px;
+        }
+
+        .interactive-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 24px;
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            overflow-y: auto;
+            max-height: calc(100vh - 40px);
+        }
+
+        header h1 {
+            font-size: 1.4rem;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+            background: linear-gradient(45deg, var(--accent-primary), var(--accent-secondary));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 4px;
+        }
+
+        header p {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        .hash-display {
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 8px;
+            padding: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .hash-display label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--accent-primary);
+            display: block;
+            margin-bottom: 6px;
+        }
+
+        .hash-value {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.85rem;
+            word-break: break-all;
+            line-height: 1.4;
+            color: #fff;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .control-group h3 {
+            font-size: 0.9rem;
+            color: var(--text-main);
+            border-left: 3px solid var(--accent-secondary);
+            padding-left: 8px;
+            text-transform: uppercase;
+            font-size: 0.8rem;
+            letter-spacing: 0.5px;
+        }
+
+        .form-field {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .form-field label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        select, input[type="range"], button {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 10px 12px;
+            color: #fff;
+            font-size: 0.9rem;
+            outline: none;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        select:focus, button:hover {
+            border-color: var(--accent-primary);
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        button {
+            cursor: pointer;
+            font-weight: 600;
+            background: linear-gradient(135deg, rgba(0,255,204,0.1), rgba(255,0,127,0.1));
+            border-color: rgba(0, 255, 204, 0.3);
+        }
+
+        button.active {
+            background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+            color: var(--bg-color);
+            border-color: transparent;
+        }
+
+        .telemetry-box {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 0.8rem;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.03);
+        }
+
+        .telemetry-row {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            padding-bottom: 4px;
+        }
+
+        .telemetry-row:last-child {
+            border: none;
+        }
+
+        .telemetry-label {
+            color: var(--text-muted);
+        }
+
+        .telemetry-val {
+            font-family: monospace;
+            color: var(--accent-primary);
+        }
+
+        .instruction-toast {
+            grid-column: 2;
+            justify-self: end;
+            align-self: start;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            padding: 12px 20px;
+            border-radius: 30px;
+            font-size: 0.85rem;
+            color: var(--text-main);
+            backdrop-filter: blur(8px);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+            pointer-events: auto;
+        }
+
+        /* Custom styling for sliders */
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 6px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 3px;
+            border: none;
+            padding: 0;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--accent-primary);
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <div class="workspace-overlay">
+        <div class="interactive-panel">
+            <header>
+                <h1>4D Modular Canvas</h1>
+                <p>Dynamic Analysis & Base Swapping Engine</p>
+            </header>
+
+            <div class="hash-display">
+                <label>Target Integer (N)</label>
+                <div class="hash-value" id="target-hash">999999999999999999999999999999868807680</div>
+            </div>
+
+            <!-- Interchanging Bases Config -->
+            <div class="control-group">
+                <h3>Base-Axis Role Mapping</h3>
+                
+                <div class="form-field">
+                    <label for="select-x">X-Axis Mapping (Base Angle / Mod)</label>
+                    <select id="select-x">
+                        <option value="7" selected>Power Series Base 7</option>
+                        <option value="11">Power Series Base 11</option>
+                        <option value="19">Power Series Base 19</option>
+                        <option value="23">Power Series Base 23</option>
+                    </select>
+                </div>
+
+                <div class="form-field">
+                    <label for="select-y">Y-Axis Mapping (Base Angle / Mod)</label>
+                    <select id="select-y">
+                        <option value="7">Power Series Base 7</option>
+                        <option value="11" selected>Power Series Base 11</option>
+                        <option value="19">Power Series Base 19</option>
+                        <option value="23">Power Series Base 23</option>
+                    </select>
+                </div>
+
+                <div class="form-field">
+                    <label for="select-z">Z-Axis Mapping (Base Angle / Mod)</label>
+                    <select id="select-z">
+                        <option value="7">Power Series Base 7</option>
+                        <option value="11">Power Series Base 11</option>
+                        <option value="19" selected>Power Series Base 19</option>
+                        <option value="23">Power Series Base 23</option>
+                    </select>
+                </div>
+
+                <div class="form-field">
+                    <label for="select-w">4th Dimension Mapping (Color/Size Variable)</label>
+                    <select id="select-w">
+                        <option value="7">Power Series Base 7</option>
+                        <option value="11">Power Series Base 11</option>
+                        <option value="19">Power Series Base 19</option>
+                        <option value="23" selected>Power Series Base 23</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Dynamic Workflow Controls -->
+            <div class="control-group">
+                <h3>Workflow Adjustments</h3>
+                <div class="form-field">
+                    <label style="display:flex; justify-content:space-between;">
+                        <span>Depth Scale (Max Power Key)</span>
+                        <span id="val-depth">40</span>
+                    </label>
+                    <input type="range" id="input-depth" min="10" max="150" value="40">
+                </div>
+
+                <div class="form-field">
+                    <label>Structural Translation Workflow</label>
+                    <button id="btn-inverse" style="margin-top:4px;">Toggle Geometry Inverse (1 / Mod)</button>
+                </div>
+            </div>
+
+            <!-- Live Computational Telemetry -->
+            <div class="control-group">
+                <h3>System Arithmetic Matrix</h3>
+                <div class="telemetry-box">
+                    <div class="telemetry-row">
+                        <span class="telemetry-label">Active Coordinates Generated</span>
+                        <span class="telemetry-val" id="tel-count">0</span>
+                    </div>
+                    <div class="telemetry-row">
+                        <span class="telemetry-label">Current Scale Factor</span>
+                        <span class="telemetry-val" id="tel-scale">Modular Arc</span>
+                    </div>
+                    <div class="telemetry-row">
+                        <span class="telemetry-label">Base Inverse Coherence</span>
+                        <span class="telemetry-val" id="tel-coherence">Stable</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="instruction-toast">
+            Drag mouse left/right/up/down to rotate 4D project manifold space.
+        </div>
+    </div>
+
+    <script>
+        // Target 39-digit integer processed natively via BigInt
+        const TARGET_INT = 999999999999999999999999999999868807680n;
+
+        // Visual Environment State variables
+        let scene, camera, renderer, crystalGraphGroup;
+        let isInverseMode = false;
+        
+        // Mouse rotation variables
+        let isDragging = false;
+        let previousMousePosition = { x: 0, y: 0 };
+
+        // DOM elements
+        const selectX = document.getElementById('select-x');
+        const selectY = document.getElementById('select-y');
+        const selectZ = document.getElementById('select-z');
+        const selectW = document.getElementById('select-w');
+        const inputDepth = document.getElementById('input-depth');
+        const valDepth = document.getElementById('val-depth');
+        const btnInverse = document.getElementById('btn-inverse');
+        const telCount = document.getElementById('tel-count');
+
+        // Main initialization hook on window load
+        window.onload = function() {
+            initVisualizationSpace();
+            build4DModularGraph();
+            setupInteractionHandlers();
+            animateGraphLoop();
+        };
+
+        function initVisualizationSpace() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x0a0b10, 0.015);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 0, 65);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setClearColor(scene.fog.color);
+            container.appendChild(renderer.domElement);
+
+            // Lighting setup
+            const ambientLight = new THREE.AmbientLight(0x333333);
+            scene.add(ambientLight);
+
+            const dirLight1 = new THREE.DirectionalLight(0x00ffcc, 1.0);
+            dirLight1.position.set(1, 1, 1).normalize();
+            scene.add(dirLight1);
+
+            const dirLight2 = new THREE.DirectionalLight(0xff007f, 0.8);
+            dirLight2.position.set(-1, -1, 0.5).normalize();
+            scene.add(dirLight2);
+
+            // Graph visual holder
+            crystalGraphGroup = new THREE.Group();
+            scene.add(crystalGraphGroup);
+
+            // Add reference space grid
+            const gridHelper = new THREE.GridHelper(100, 50, 0x7000ff, 0x222233);
+            gridHelper.position.y = -25;
+            scene.add(gridHelper);
+        }
+
+        // Modular arithmetic breakdown logic converting BigInt sequences to coordinate projections
+        function calculate4DPoints(baseX, baseY, baseZ, baseW, maxDepth, useInverse) {
+            const points = [];
+            
+            // Generate structural dynamic workflow vectors interchangeably mapping bases as dimensions
+            for (let k = 1; k <= maxDepth; k++) {
+                const bX = BigInt(baseX);
+                const bY = BigInt(baseY);
+                const bZ = BigInt(baseZ);
+                const bW = BigInt(baseW);
+
+                // Modular powers: base^k
+                const modXValue = bX ** BigInt(k);
+                const modYValue = bY ** BigInt(k);
+                const modZValue = bZ ** BigInt(k);
+                const modWValue = bW ** BigInt(k);
+
+                // Extract structural remnants via modular arithmetic
+                let remX = Number(TARGET_INT % modXValue);
+                let remY = Number(TARGET_INT % modYValue);
+                let remZ = Number(TARGET_INT % modZValue);
+                let remW = Number(TARGET_INT % modWValue);
+
+                // Modular translation & inverse processing mapping execution paths
+                if (useInverse) {
+                    remX = remX !== 0 ? 10000 / (remX % 1000 + 1) : 0;
+                    remY = remY !== 0 ? 10000 / (remY % 1000 + 1) : 0;
+                    remZ = remZ !== 0 ? 10000 / (remZ % 1000 + 1) : 0;
+                    remW = remW !== 0 ? 10000 / (remW % 1000 + 1) : 0;
+                }
+
+                // Generate rotational angles using prime components seamlessly inside 3D + Color (4D Mapping)
+                const angleX = (remX % 360) * (Math.PI / 180);
+                const angleY = (remY % 360) * (Math.PI / 180);
+                const angleZ = (remZ % 360) * (Math.PI / 180);
+                
+                // Radius multiplier based on deep structural depth layer
+                const radius = 5 + (k * 0.4);
+
+                // Coordinate conversion calculations creating spatial components
+                const posX = radius * Math.sin(angleX) * Math.cos(angleY);
+                const posY = radius * Math.sin(angleX) * Math.sin(angleY);
+                const posZ = radius * Math.cos(angleX) * Math.sin(angleZ);
+
+                // 4th-dimensional element interpreted dynamically into hue color spectrum ranges
+                const wHueFactor = (remW % 1000) / 1000;
+
+                points.push({
+                    position: new THREE.Vector3(posX, posY, posZ),
+                    dimension4: wHueFactor,
+                    depthIndex: k
+                });
+            }
+            return points;
+        }
+
+        // Structural reconstruction of geometric node maps inside active group
+        function build4DModularGraph() {
+            // Flush legacy items out of scene graph safely
+            while(crystalGraphGroup.children.length > 0){ 
+                const obj = crystalGraphGroup.children[0];
+                crystalGraphGroup.remove(obj); 
+            }
+
+            const bx = parseInt(selectX.value);
+            const by = parseInt(selectY.value);
+            const bz = parseInt(selectZ.value);
+            const bw = parseInt(selectW.value);
+            const depth = parseInt(inputDepth.value);
+
+            valDepth.textContent = depth;
+
+            // Generate structured node metadata from workflow calculations
+            const dataset = calculate4DPoints(bx, by, bz, bw, depth, isInverseMode);
+            telCount.textContent = dataset.length;
+
+            // Render continuous spatial traces linking interconnected layers
+            const trackGeometry = new THREE.BufferGeometry();
+            const trackPositions = [];
+            const trackColors = [];
+
+            const primaryColor = new THREE.Color(0x00ffcc);
+            const secondaryColor = new THREE.Color(0xff007f);
+
+            // Construct points array meshes and link lines
+            dataset.forEach((data, index) => {
+                // Sphere geometry instantiation per individual base breakdown point
+                const sphereSize = 0.4 + (data.dimension4 * 0.8);
+                const geometry = new THREE.SphereGeometry(sphereSize, 16, 16);
+                
+                // Interpolate unique material properties representing the 4th dimension boundary variable
+                const itemColor = new THREE.Color().lerpColors(primaryColor, secondaryColor, data.dimension4);
+                
+                const material = new THREE.MeshPhongMaterial({
+                    color: itemColor,
+                    emissive: itemColor.clone().multiplyScalar(0.2),
+                    shininess: 80,
+                    flatShading: false,
+                    transparent: true,
+                    opacity: 0.9
+                });
+
+                const nodeMesh = new THREE.Mesh(geometry, material);
+                nodeMesh.position.copy(data.position);
+                crystalGraphGroup.add(nodeMesh);
+
+                // Track rendering vector populations
+                trackPositions.push(data.position.x, data.position.y, data.position.z);
+                trackColors.push(itemColor.r, itemColor.g, itemColor.b);
+            });
+
+            // Populate tracing track buffer channels
+            trackGeometry.setAttribute('position', new THREE.Float32BufferAttribute(trackPositions, 3));
+            trackGeometry.setAttribute('color', new THREE.Float32BufferAttribute(trackColors, 3));
+
+            const lineMaterial = new THREE.LineBasicMaterial({
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.4,
+                linewidth: 2
+            });
+
+            const tracingWireframe = new THREE.Line(trackGeometry, lineMaterial);
+            crystalGraphGroup.add(tracingWireframe);
+        }
+
+        // Configure standard event hooks across interactive window space
+        function setupInteractionHandlers() {
+            // Select configuration mutations triggers total recalculation sweeps
+            const selectors = [selectX, selectY, selectZ, selectW];
+            selectors.forEach(sel => {
+                sel.addEventListener('change', () => {
+                    enforceUniqueBases(sel);
+                    build4DModularGraph();
+                });
+            });
+
+            inputDepth.addEventListener('input', build4DModularGraph);
+            
+            btnInverse.addEventListener('click', () => {
+                isInverseMode = !isInverseMode;
+                if(isInverseMode) {
+                    btnInverse.classList.add('active');
+                } else {
+                    btnInverse.classList.remove('active');
+                }
+                build4DModularGraph();
+            });
+
+            // Manual rotation implementation over target scene graph group
+            window.addEventListener('mousedown', (e) => {
+                // Skip processing when targeting side configurations panel
+                if (e.clientX < 400 && e.clientY > 0) return;
+                isDragging = true;
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                const deltaMove = {
+                    x: e.clientX - previousMousePosition.x,
+                    y: e.clientY - previousMousePosition.y
+                };
+
+                if (isDragging && crystalGraphGroup) {
+                    crystalGraphGroup.rotation.y += deltaMove.x * 0.007;
+                    crystalGraphGroup.rotation.x += deltaMove.y * 0.007;
+                }
+
+                previousMousePosition = {
+                    x: e.clientX,
+                    y: e.clientY
+                };
+            });
+
+            window.addEventListener('mouseup', () => {
+                isDragging = false;
+            });
+
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        // Ensure bases remain interchangeably mapped without redundancy overlap
+        function enforceUniqueBases(activeSelector) {
+            const currentVal = activeSelector.value;
+            const selectors = [selectX, selectY, selectZ, selectW];
+            
+            selectors.forEach(sel => {
+                if (sel !== activeSelector && sel.value === currentVal) {
+                    // Reassign conflicting selectors randomly to alternative unique baseline values
+                    const options = Array.from(sel.options).map(o => o.value);
+                    const occupied = selectors.filter(s => s !== sel).map(s => s.value);
+                    const available = options.filter(opt => !occupied.includes(opt));
+                    
+                    if (available.length > 0) {
+                        sel.value = available[0];
+                    }
+                }
+            });
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // Standard execution block loops driving continuous spatial movement loops
+        function animateGraphLoop() {
+            requestAnimationFrame(animateGraphLoop);
+
+            if (!isDragging && crystalGraphGroup) {
+                // Gentle continuous gyroscopic rotation mapping standard systemic operations
+                crystalGraphGroup.rotation.y += 0.002;
+                crystalGraphGroup.rotation.z += 0.0005;
+            }
+
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
+
+How the Script Handles the 4D Transformations
+
+• Dynamic Base Swapping: The dropdown boxes calculate deep structural math properties on the fly. The integer is broken down via standard JavaScript BigInt methods using the powers \(Base^{k}\) to derive modulo components without precision clipping.
+• 4D Lattice Projection: The 3D position fields \((X, Y, Z)\) represent the geometric coordinates mapping three of the selected modular residues, while the 4th Dimension regulates color transitions (Hue) using the 4th base dynamically.
+• Inverse Modulo Geometry: Toggling the inverse workspace switches calculations from normal sequence patterns to the fraction field inverse (\(1 / \text{Remainder}\)), resulting in a visual contraction toward the origin.
+You can modify parameters and analyze structural alterations directly in the interactive canvas viewport. Let me know if you would like to include additional statistical matrix charts or multi-layered tracing metrics.

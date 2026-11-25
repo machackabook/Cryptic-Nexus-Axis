@@ -1,0 +1,224 @@
+from __future__ import annotations
+import copy, difflib, hashlib, json, random, threading, time, hmac, os
+from dataclasses import dataclass, field, asdict
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+try:
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    from cryptography.hazmat.primitives import serialization
+    CRYPTO_AVAILABLE=True
+except ImportError:
+    CRYPTO_AVAILABLE=False
+try:
+    from watchdog.events import FileSystemEventHandler
+    from watchdog.observers import Observer
+    WATCHDOG_AVAILABLE=True
+except ImportError:
+    WATCHDOG_AVAILABLE=False
+    class FileSystemEventHandler: pass
+    class Observer:
+        def schedule(self,*a,**kw): pass
+        def start(self): pass
+        def stop(self): pass
+        def join(self): pass
+
+AUTHORITY_ACCOUNTS=["machackabook","azazeleous"]
+LEDGERTROVE_REPO="tdoc-ledgertrove"
+
+@dataclass
+class Context:
+    run_id: str=""; minute_tick: int=0; base_dir: Path=Path("."); metadata: Dict[str,Any]=field(default_factory=dict)
+    tdoc_name: str="tdoc-unnamed"; version: int=0; prev_hash: str="GENESIS"; policy: str="deterministic"
+
+@dataclass
+class Result:
+    ok: bool; value: Any=None; error: Optional[str]=None; details: Dict[str,Any]=field(default_factory=dict)
+    risk: str="LOW"; anomaly_score: int=0; signature: str=""; hmac_tag: str=""
+
+@dataclass
+class TaskSpec:
+    name: str; kind: str; fn: Callable[[Context],Any]; deps: List[str]=field(default_factory=list); priority: int=5; sandbox: bool=False
+
+@dataclass
+class LedgerEntry:
+    tdoc: str; version: int; prev_hash: str; hash: str; entry_hash: str; timestamp: int; timestamp_iso: str
+    risk: str; score: int; reasons: List[str]; signature: str=""; hmac_tag: str=""; authority: str=""; github_anchor: str=""
+    def to_line(self): return f"TDOC:{self.tdoc}:VERSION:{self.version}:PREV:{self.prev_hash}:HASH:{self.hash}:TIME:{self.timestamp_iso}:RISK:{self.risk}:SCORE:{self.score}:REASONS:{','.join(self.reasons)}:SIG:{self.signature[:16]}:HMAC:{self.hmac_tag[:16]}:AUTH:{self.authority}:GH:{self.github_anchor}:ENTRY_HASH:{self.entry_hash}"
+
+class CryptoEngine:
+    def __init__(self, base_dir: Path):
+        self.base_dir=base_dir; self.key_dir=base_dir/"keys"; self.key_dir.mkdir(parents=True, exist_ok=True)
+        self.priv_path=self.key_dir/"sentinel_ed25519.key"; self.pub_path=self.key_dir/"sentinel_ed25519.pub"; self.hmac_key_path=self.key_dir/"hmac.key"
+        self._private_key=None; self._public_key=None; self._hmac_key=None; self._init_keys()
+    def _init_keys(self):
+        if CRYPTO_AVAILABLE and not self.priv_path.exists():
+            try:
+                priv=ed25519.Ed25519PrivateKey.generate(); pub=priv.public_key()
+                self.priv_path.write_bytes(priv.private_bytes(encoding=serialization.Encoding.Raw, format=serialization.PrivateFormat.Raw, encryption_algorithm=serialization.NoEncryption()))
+                self.pub_path.write_bytes(pub.public_bytes(encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw))
+                os.chmod(self.priv_path,0o600)
+            except Exception as e: print(f"[Crypto] gen failed {e}")
+        if not self.hmac_key_path.exists():
+            self.hmac_key_path.write_bytes(os.urandom(32)); os.chmod(self.hmac_key_path,0o600)
+        try:
+            if CRYPTO_AVAILABLE and self.priv_path.exists():
+                self._private_key=ed25519.Ed25519PrivateKey.from_private_bytes(self.priv_path.read_bytes())
+                self._public_key=ed25519.Ed25519PublicKey.from_public_bytes(self.pub_path.read_bytes())
+        except: pass
+        try: self._hmac_key=self.hmac_key_path.read_bytes()
+        except: pass
+    def sign(self, data: bytes) -> str:
+        if self._private_key:
+            try: return self._private_key.sign(data).hex()
+            except: pass
+        return self.hmac(data)
+    def hmac(self, data: bytes) -> str:
+        if not self._hmac_key: return hashlib.sha256(data).hexdigest()
+        return hmac.new(self._hmac_key, data, hashlib.sha256).hexdigest()
+    def verify(self, data: bytes, sig_hex: str) -> bool:
+        if self._public_key and sig_hex:
+            try: self._public_key.verify(bytes.fromhex(sig_hex), data); return True
+            except: pass
+        return hmac.compare_digest(self.hmac(data), sig_hex)
+
+class GitHubLedgertrove:
+    def __init__(self, base_dir: Path):
+        self.base_dir=base_dir; self.authorities=AUTHORITY_ACCOUNTS; self.repo_name=LEDGERTROVE_REPO
+        self.token_path=base_dir/"keys"/"github.token"; self.anchor_log=base_dir/"autotomotom"/"logs"/"github_anchors.jsonl"
+    def get_token(self): return self.token_path.read_text().strip() if self.token_path.exists() else os.environ.get("GITHUB_TOKEN")
+    def anchor_hash(self, entry_hash: str, version: int) -> str:
+        token=self.get_token()
+        if not token: return f"NO_TOKEN: would anchor to {self.authorities[0]}/{self.repo_name}#{entry_hash[:8]}"
+        try:
+            import urllib.request, json as js
+            data={"description": f"TDOC Sentinel Anchor v{version} - {entry_hash} - Authority {','.join(self.authorities)}","public": True,"files": {f"anchor-v{version}-{entry_hash[:8]}.json": {"content": js.dumps({"tdoc":"sentinel-prime-quin","version":version,"entry_hash":entry_hash,"timestamp":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"authorities":self.authorities,"repo":self.repo_name}, indent=2)}}}
+            req=urllib.request.Request("https://api.github.com/gists", data=js.dumps(data).encode(), headers={"Authorization": f"token {token}", "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                result=js.loads(resp.read().decode()); url=result.get("html_url","unknown")
+                with open(self.anchor_log,"a") as f: f.write(js.dumps({"version":version,"entry_hash":entry_hash,"url":url,"time":time.time()})+"\n")
+                return url
+        except Exception as e: return f"ANCHOR_FAILED:{e}"
+
+class AlgorithmEngine:
+    def rank(self, items, query): q=query.lower().strip(); scored=[]
+    def rank(self, items: List[str], query: str) -> List[str]:
+        q=query.lower().strip(); scored=[]
+        for item in items:
+            score=0.0; text=item.lower()
+            if q and q in text: score+=10.0
+            score+=float(sum(1 for token in q.split() if token and token in text))
+            score+=float(len(set(q) & set(text)))*0.1
+            if any(k in text for k in ["divergence","burst","rollback","off_hour"]): score+=15.0
+            scored.append((score,item))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [item for _,item in scored]
+    def select_top(self, items, n=3): return items[:max(0,n)]
+    def calculate_ema(self, delta, prev_ema, alpha=0.3): return alpha*delta + (1-alpha)*prev_ema
+    def score_behavior(self, delta, ema, version_diff, hash_changed, hour):
+        score=0; reasons=[]
+        if delta<3: score+=4; reasons.append(f"BURST_EXEC:{delta}s")
+        elif ema<10: score+=2; reasons.append(f"HIGH_FREQ_EMA:{ema:.1f}")
+        if version_diff>3: score+=3; reasons.append(f"VERSION_JUMP:{version_diff}")
+        if version_diff<0: score+=10; reasons.append("ROLLBACK_ATTACK")
+        if hash_changed: score+=6; reasons.append("HASH_DIVERGENCE")
+        if hour<4: score+=1; reasons.append(f"OFF_HOUR:{hour}")
+        return score,reasons
+
+class MirrorEngine:
+    def __init__(self, base_dir): self.base_dir=base_dir; self.sources=[]; self.selected=[]; self.transformed=[]; self.ingest=[]; self.ledger_path=base_dir/"ledger.appendonly"
+    def load_sources(self, sources): self.sources=copy.deepcopy(sources)
+    def search(self, fn): self.selected=fn(self.sources); return self.selected
+    def transmute(self, fn): self.transformed=[fn(i) for i in self.selected]; return self.transformed
+    def stage_ingest(self):
+        d=self.base_dir/"autotomotom"/"ingest"; d.mkdir(parents=True, exist_ok=True); self.ingest=[]
+        for idx,item in enumerate(self.transformed):
+            p=d/f"item_{idx}.txt"; p.write_text(item); self.ingest.append(str(p))
+        return self.ingest
+    def append_chain(self, entry):
+        self.base_dir.mkdir(parents=True, exist_ok=True)
+        with open(self.ledger_path,"a") as f: f.write(entry.to_line()+"\n")
+        (self.base_dir / f"ledger.{entry.version}.json").write_text(json.dumps(asdict(entry), indent=2))
+
+class PluginRegistry:
+    def __init__(self): self._tasks={}
+    def register(self, task): self._tasks[task.name]=task
+    def all(self): return list(self._tasks.values())
+    def all_sorted_by_priority(self): return sorted(self._tasks.values(), key=lambda t: (t.priority, t.name))
+
+class DependencyResolver:
+    def resolve_order(self, tasks):
+        by_name={t.name:t for t in tasks}; resolved=[]; seen=set()
+        def visit(task):
+            if task.name in seen: return
+            for dep in task.deps:
+                if dep in by_name: visit(by_name[dep])
+            seen.add(task.name); resolved.append(task)
+        for task in tasks: visit(task)
+        return resolved
+
+class QuinLoop:
+    def __init__(self, base_dir, manifest_path):
+        self.base_dir=base_dir; self.mirror=MirrorEngine(base_dir); self.registry=PluginRegistry(); self.resolver=DependencyResolver()
+        self.algorithm=AlgorithmEngine(); self.crypto=CryptoEngine(base_dir); self.github=GitHubLedgertrove(base_dir)
+        self.history=[]; self.last_files={}; self.ema=60.0
+        self.autotomotom_dir=self.base_dir/"autotomotom"; self.autotomotom_dir.mkdir(parents=True, exist_ok=True)
+        for sub in ["ingest","diffs","logs","watch","snapshots","remedy"]: (self.autotomotom_dir/sub).mkdir(parents=True, exist_ok=True)
+    def tick(self, ctx):
+        import concurrent.futures
+        start=time.time(); ledger=self.mirror.ledger_path
+        state_path=self.autotomotom_dir/"logs"/"state.json"
+        last_time=int(time.time())-60
+        if state_path.exists():
+            try:
+                content=state_path.read_text(); parsed=json.loads(content); last_time=parsed.get("last_timestamp", last_time); self.ema=parsed.get("ema", self.ema)
+            except Exception as e: print(f"[State Fixed] {e}")
+        if ledger.exists():
+            lines=ledger.read_text().strip().splitlines(); version=len([l for l in lines if l.startswith("TDOC:")]); last_hash=hashlib.sha256(lines[-1].encode()).hexdigest() if lines else "GENESIS"
+        else: version=0; last_hash="GENESIS-137451921129154222"
+        ctx.version=version+1; ctx.prev_hash=last_hash; delta=int(time.time())-last_time; self.ema=self.algorithm.calculate_ema(delta,self.ema)
+        all_tasks=self.registry.all_sorted_by_priority(); picked=all_tasks[:min(3,len(all_tasks))]; ordered=self.resolver.resolve_order(picked) if picked else []
+        def run_task(task):
+            try: val=task.fn(ctx); return {"name":task.name,"kind":task.kind,"value":val,"ok":True,"priority":task.priority}
+            except Exception as e: return {"name":task.name,"kind":task.kind,"error":str(e),"ok":False,"priority":task.priority}
+        outputs=[]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+            futs={ex.submit(run_task, t): t for t in ordered}
+            for f in concurrent.futures.as_completed(futs): outputs.append(f.result())
+        outputs.sort(key=lambda x: x.get("priority",5))
+        ranked=self.algorithm.rank(self.mirror.sources, ctx.metadata.get("query","")); self.mirror.selected=self.algorithm.select_top(ranked,3)
+        tdoc_content=f"# TDOC {ctx.tdoc_name} v{ctx.version}\n# prev {ctx.prev_hash}\n"; content_hash=hashlib.sha256(tdoc_content.encode()).hexdigest()
+        hour=int(time.strftime("%H")); score,reasons=self.algorithm.score_behavior(delta,self.ema,0,False,hour)
+        risk="CRITICAL" if score>=7 else "HIGH" if score>=5 else "MEDIUM" if score>=3 else "LOW"
+        data_to_sign=f"{ctx.tdoc_name}{ctx.version}{ctx.prev_hash}{content_hash}".encode()
+        sig=self.crypto.sign(data_to_sign); hmac_tag=self.crypto.hmac(data_to_sign); entry_hash=hashlib.sha256(data_to_sign).hexdigest()
+        github_url=""
+        if ctx.metadata.get("anchor_to_github", False): github_url=self.github.anchor_hash(entry_hash, ctx.version)
+        entry=LedgerEntry(tdoc=ctx.tdoc_name, version=ctx.version, prev_hash=ctx.prev_hash, hash=content_hash, entry_hash=entry_hash, timestamp=int(time.time()), timestamp_iso=time.strftime("%Y-%m-%dT%H:%M:%S%z"), risk=risk, score=score, reasons=reasons, signature=sig, hmac_tag=hmac_tag, authority=",".join(self.github.authorities), github_anchor=github_url)
+        self.mirror.append_chain(entry)
+        (self.autotomotom_dir/"snapshots"/f"{ctx.tdoc_name}.v{ctx.version}.sh").write_text(tdoc_content)
+        (self.autotomotom_dir/"remedy"/f"remedy-{ctx.tdoc_name}-v{ctx.version}.card").write_text(json.dumps({"tdoc":ctx.tdoc_name,"version":ctx.version,"chain":f"{entry.prev_hash[:12]}->{entry.entry_hash[:12]}","hash":entry.hash,"risk":risk,"score":score,"reasons":reasons,"ema":self.ema,"outputs":outputs,"sig":sig[:32],"authorities":self.github.authorities,"gh":github_url}, indent=2))
+        snapshot={"sources":copy.deepcopy(self.mirror.sources),"ranked_sources":ranked,"selected":copy.deepcopy(self.mirror.selected),"outputs":outputs,"runtime":time.time()-start,"ledger_entry":asdict(entry),"ema":self.ema,"crypto_verified":self.crypto.verify(data_to_sign, sig)}
+        self.history.append({"tick":ctx.minute_tick,"snapshot":snapshot})
+        (self.autotomotom_dir/"logs"/"tick.log").write_text(json.dumps(self.history[-10:], indent=2))
+        (self.autotomotom_dir/"logs"/"state.json").write_text(json.dumps({"last_timestamp":int(time.time()),"ema":self.ema}))
+        return snapshot
+    def verify_chain(self):
+        @dataclass
+        class R: ok: bool; value: str=""; error: str=""; signatures_valid: bool=True
+        ledger=self.mirror.ledger_path
+        if not ledger.exists(): return R(True,"No ledger")
+        lines=ledger.read_text().strip().splitlines(); prev=None
+        for idx,line in enumerate(lines):
+            if idx==0: prev=hashlib.sha256(line.encode()).hexdigest(); continue
+            try:
+                if "PREV:" in line:
+                    prev_in=line.split("PREV:")[1].split(":")[0]
+                    if "GENESIS" not in prev_in and prev_in!=prev: return R(False,error=f"Chain broken at line {idx+1}")
+                prev=hashlib.sha256(line.encode()).hexdigest()
+            except Exception as e: return R(False,error=str(e))
+        return R(True,f"Chain verified: {len(lines)} entries")
+
+def build_system(base_dir, manifest_path):
+    q=QuinLoop(base_dir=base_dir, manifest_path=manifest_path)
+    q.mirror.load_sources(["automation scripts","macros pack","shortcuts library","extensions list","update feed","ledger chain verification","behavioral analysis"])
+    return q
