@@ -1,0 +1,3 @@
+[submodule "vendor/cryptic-core"]
+	path = vendor/cryptic-core
+	url = https://github.com/Azazeleous/CRYPTIC.git
