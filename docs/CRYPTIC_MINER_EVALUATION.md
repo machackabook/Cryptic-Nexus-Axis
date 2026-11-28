@@ -28,9 +28,18 @@ The Android app remains the control-plane application. The Python mining core is
 
 There is no universal best miner independent of proof-of-work algorithm and hardware. XMRig is a mature CPU/GPU miner for RandomX and other listed algorithms, but it does not implement HCCGN-WORK/1 or Bitcoin SHA-256d. The original `ckolivas/cgminer` repository is archived and targets FPGA/ASIC Bitcoin mining. Neither is a drop-in replacement for the CRYPTIC custom-chain engine.
 
+## Integration additions on this branch
+
+- `tools/cryptic_validation_supervisor.py` runs a fixed allow-list of compile, unit-test, Go conformance, and bounded local benchmark commands. It verifies the exact pinned submodule commit before running.
+- Each step has an individual log, a timeout, and a structured JSON report. The supervisor stops on the first failed step and records the failure; it does not silently mark an incomplete run as successful.
+- The GitHub Actions workflow verifies submodule identity before installing dependencies, runs the same supervisor, and uploads the evidence directory even when validation fails.
+- Workflow concurrency prevents stale runs for the same ref from accumulating.
+
+The supervisor is local validation tooling. It does not connect to a live pool, submit shares, configure wallets, move funds, or establish production readiness.
+
 ## Validation performed by this repository
 
-The workflow in `.github/workflows/cryptic-miner-validation.yml` checks out the pinned submodule and runs:
+The workflow is configured to run:
 
 1. Python bytecode compilation.
 2. The upstream Python unit-test suite.
@@ -38,7 +47,7 @@ The workflow in `.github/workflows/cryptic-miner-validation.yml` checks out the 
 4. A bounded SHA-256d fixed-work benchmark.
 5. A bounded HCCGN work benchmark.
 
-These are local deterministic software tests and benchmarks. They do not connect to a live pool, submit shares, create wallets, move funds, or establish production readiness.
+A previous workflow attempt (run `46042592919`) failed before any job steps ran: GitHub reported `runner_id: 0` and an empty step list. That is a runner-allocation/startup failure signal, not a failing miner test. The new workflow improves evidence capture but cannot itself enable GitHub Actions or provision a runner. A passing result must be read from a run that actually executes the steps.
 
 ## Acceptance gates
 
@@ -52,8 +61,8 @@ These are local deterministic software tests and benchmarks. They do not connect
 
 ## Next integration stages
 
-1. Complete CI validation on this pinned source.
-2. Port the input-hardening delta after reviewing its exact diff and tests.
+1. Obtain a runner-backed passing validation report.
+2. Port the input-hardening delta only after reviewing its exact diff and tests.
 3. Add a supervised service boundary and health/latency/resource telemetry around the core.
 4. Build and test the Linux/Optiplex package independently of the Android app.
 5. Only after those gates pass, design the sovereign OS integration and its rollback/recovery path.
@@ -63,4 +72,9 @@ These are local deterministic software tests and benchmarks. They do not connect
 - Upstream: https://github.com/Azazeleous/CRYPTIC
 - Pinned commit: `c4708f92d8aa1489e78c2e75aebb26623de1df6c`
 - Integration host: https://github.com/machackabook/Cryptic-Nexus-Axis
-- This document records source inspection and a test plan; passing status must come from the linked CI run, not from this document alone.
+- Evaluation branch: `integration/cryptic-core-evaluation`
+- This document records source inspection and a test plan; passing status must come from a linked CI run, not from this document alone.
+
+---
+
+The Architect / Nexus / Cryptic News LLC / Project: The Nexus Generation: GaiaSSoul / SERIES: The Nexus of Gaia / ID: 137451921129154222|040592|433855274
