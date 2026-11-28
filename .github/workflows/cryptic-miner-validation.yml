@@ -9,6 +9,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: cryptic-core-validation-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -16,12 +20,23 @@ jobs:
   validate-pinned-core:
     name: Validate pinned CRYPTIC core
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Checkout Nexus Axis and pinned submodule
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          persist-credentials: false
+
+      - name: Verify submodule identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f vendor/cryptic-core/src/mining/unified_engine.py
+          actual="$(git -C vendor/cryptic-core rev-parse HEAD)"
+          expected="c4708f92d8aa1489e78c2e75aebb26623de1df6c"
+          printf 'Expected CRYPTIC: %s\nActual CRYPTIC:   %s\n' "$expected" "$actual"
+          test "$actual" = "$expected"
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -36,27 +51,23 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-attestation.txt -r requirements-pq.txt -r requirements-test.txt jsonschema
 
-      - name: Compile Python source and tests
-        working-directory: vendor/cryptic-core
-        run: python -m compileall -q src mining tests
-
-      - name: Run upstream Python test suite
-        working-directory: vendor/cryptic-core
-        run: python -m unittest discover -s tests -p 'test_*.py' -v
-
       - name: Set up Go for independent conformance tests
         uses: actions/setup-go@v5
         with:
           go-version: "1.22"
 
-      - name: Run independent HCCGN conformance vectors
-        working-directory: vendor/cryptic-core/conformance/go
-        run: go test ./...
+      - name: Run supervised bounded validation
+        run: |
+          python tools/cryptic_validation_supervisor.py \
+            --core "$GITHUB_WORKSPACE/vendor/cryptic-core" \
+            --log-dir "$GITHUB_WORKSPACE/artifacts/cryptic-validation" \
+            --timeout-seconds 600
 
-      - name: Run bounded SHA-256d benchmark
-        working-directory: vendor/cryptic-core
-        run: python scripts/benchmark_sha256d.py --attempts 100000 --workers 2 --chunk-size 10000
-
-      - name: Run bounded HCCGN work benchmark
-        working-directory: vendor/cryptic-core
-        run: python scripts/benchmark_hccgn_work.py --attempts 100000 --start-nonce 0
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cryptic-validation-evidence
+          path: artifacts/cryptic-validation/
+          if-no-files-found: warn
+          retention-days: 14
