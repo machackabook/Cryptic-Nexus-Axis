@@ -47,7 +47,7 @@ The workflow is configured to run:
 4. A bounded SHA-256d fixed-work benchmark.
 5. A bounded HCCGN work benchmark.
 
-A previous workflow attempt (run `46042592919`) failed before any job steps ran: GitHub reported `runner_id: 0` and an empty step list. That is a runner-allocation/startup failure signal, not a failing miner test. The new workflow improves evidence capture but cannot itself enable GitHub Actions or provision a runner. A passing result must be read from a run that actually executes the steps.
+Three workflow attempts (`46042592919`, `46163622258`, and `46163658641`) failed before any job steps ran. The latest raw job record reports `runner_id: 0`, an empty `runner_name`, and `steps: []`; the job logs endpoint has no log artifact. This is direct evidence that GitHub did not allocate a runner, not evidence of a miner test failure. The updated workflow improves validation and evidence capture once a runner is available, but cannot itself enable GitHub Actions or provision a runner. A passing result must come from a run that actually executes the steps.
 
 ## Acceptance gates
 
