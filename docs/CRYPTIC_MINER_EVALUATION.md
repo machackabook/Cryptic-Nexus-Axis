@@ -49,6 +49,46 @@ The workflow is configured to run:
 
 Three workflow attempts (`46042592919`, `46163622258`, and `46163658641`) failed before any job steps ran. The latest raw job record reports `runner_id: 0`, an empty `runner_name`, and `steps: []`; the job logs endpoint has no log artifact. This is direct evidence that GitHub did not allocate a runner, not evidence of a miner test failure. The updated workflow improves validation and evidence capture once a runner is available, but cannot itself enable GitHub Actions or provision a runner. A passing result must come from a run that actually executes the steps.
 
+
+## Bitcoin whitepaper reference-verification integration
+
+The integration workspace now contains `tools/bitcoin_reference.py` and
+`tools/test_bitcoin_reference.py`. The supervisor runs these conformance tests
+as a distinct stage between the upstream Python suite and Go conformance suite.
+
+Implemented reference checks:
+
+- Exact 80-byte Bitcoin block-header parsing and little-endian nonce/header fields.
+- Compact `nBits` target decoding with negative, zero, overflow, and 256-bit bounds checks.
+- SHA-256d header proof-of-work verification using Bitcoin's little-endian uint256 interpretation.
+- Per-header chain-work calculation and parent-hash linkage checks.
+- Merkle branch inclusion verification using internal-order 32-byte hashes.
+- SPV-style inclusion plus confirmation-depth checks over a supplied PoW-linked header sequence.
+- Nakamoto's Poisson attacker-success approximation and a bounded confirmation-depth solver.
+
+The integration deliberately does not port the pasted pure-Python wallet/transaction
+stack. Private-key generation, ECDSA signing, transaction broadcasting, wallet
+management, payout handling, and live pool connectivity are outside this
+reference-verification layer.
+
+### Compatibility boundary
+
+This module is a narrow, offline reference verifier—not a full Bitcoin node and
+not a complete implementation of Bitcoin consensus. It does not validate
+contextual difficulty retarget rules, median-time-past, future-time limits,
+coinbase maturity, script execution, transaction serialization/validation,
+mempool policy, or best-chain selection against competing network branches.
+The supplied header sequence is checked for proof of work and parent linkage,
+but the caller must establish the trusted checkpoint and compare competing
+cumulative-work chains. Therefore its SPV result is an inclusion/confirmation
+check under the supplied chain, not a stand-alone guarantee of mainnet payment
+finality.
+
+The CRYPTIC `sha256d-80-v1` scanner remains the bounded work-search component.
+The new module independently checks Bitcoin header proof and inclusion
+semantics; it does not replace HCCGN-WORK/1 or four-lane SHA-256. All three
+profiles remain explicitly separated.
+
 ## Acceptance gates
 
 - All compile and test steps pass on the pinned commit.
