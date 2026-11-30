@@ -95,7 +95,7 @@ def block_work(target: int) -> int:
 
 
 def verify_header_pow(header: BitcoinHeader | bytes, *, pow_limit: int | None = None) -> bool:
-    parsed = BitcoinHeader.parse(header) if isinstance(header, bytes) else header
+    parsed = BitcoinHeader.parse(header) if isinstance(header, bytes) else BitcoinHeader.parse(header.raw) if isinstance(header, BitcoinHeader) else header
     if not isinstance(parsed, BitcoinHeader):
         raise TypeError("header_must_be_bytes_or_BitcoinHeader")
     try:
@@ -148,7 +148,7 @@ def verify_header_chain(headers: Sequence[BitcoinHeader | bytes]) -> ChainWorkRe
     total_work = 0
     for index, item in enumerate(headers):
         try:
-            header = BitcoinHeader.parse(item) if isinstance(item, bytes) else item
+            header = BitcoinHeader.parse(item) if isinstance(item, bytes) else BitcoinHeader.parse(item.raw) if isinstance(item, BitcoinHeader) else item
             if not isinstance(header, BitcoinHeader):
                 return ChainWorkResult(False, total_work, index, "invalid_header_type")
             target = compact_to_target(header.bits)
@@ -184,7 +184,7 @@ def verify_spv_inclusion(
     if confirmations < min_confirmations:
         return False
     target_header = headers[block_height]
-    parsed = BitcoinHeader.parse(target_header) if isinstance(target_header, bytes) else target_header
+    parsed = BitcoinHeader.parse(target_header) if isinstance(target_header, bytes) else BitcoinHeader.parse(target_header.raw)
     return verify_merkle_branch(txid, branch, parsed.merkle_root)
 
 
