@@ -1,5 +1,7 @@
 import unittest
 
+from tools.bitcoin_miner_adapter import scan_and_verify
+
 from tools.bitcoin_reference import (
     BitcoinHeader,
     attacker_success_probability,
@@ -58,6 +60,22 @@ class BitcoinReferenceTests(unittest.TestCase):
         self.assertFalse(verify_spv_inclusion(
             [header], 0, header.merkle_root, [], min_confirmations=2
         ))
+
+    def test_adapter_cross_checks_cryptic_scanner_against_bitcoin_reference(self):
+        nonce = 0x1DAC2B7C
+        receipt = scan_and_verify(
+            GENESIS_HEADER,
+            start_nonce=nonce,
+            stop_nonce=nonce + 1,
+            workers=1,
+            chunk_size=1,
+        )
+        self.assertEqual(receipt["profile_id"], "sha256d-80-v1")
+        self.assertEqual(receipt["attempts"], 1)
+        self.assertEqual(receipt["candidate_count"], 1)
+        self.assertTrue(receipt["all_candidates_verified"])
+        self.assertTrue(receipt["candidate_checks"][0]["cryptic_verifier"])
+        self.assertTrue(receipt["candidate_checks"][0]["bitcoin_reference_verifier"])
 
     def test_header_chain_work_report(self):
         report = verify_header_chain([GENESIS_HEADER])
