@@ -95,6 +95,7 @@ def main() -> int:
     if not 30 <= args.timeout_seconds <= MAX_TIMEOUT_SECONDS:
         parser.error(f"--timeout-seconds must be between 30 and {MAX_TIMEOUT_SECONDS}")
 
+    root = Path(__file__).resolve().parents[1]
     core = args.core.expanduser().resolve()
     log_dir = args.log_dir.expanduser().resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -127,11 +128,15 @@ def main() -> int:
             commands = [
                 ("python_compile", [sys.executable, "-m", "compileall", "-q", "src", "mining", "tests"], core),
                 ("python_unit_tests", [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"], core),
+                ("bitcoin_reference_conformance", [sys.executable, "-m", "unittest", "tools.test_bitcoin_reference", "-v"], root),
                 ("go_conformance", ["go", "test", "./..."], core / "conformance" / "go"),
                 ("sha256d_bounded_benchmark", [sys.executable, "scripts/benchmark_sha256d.py", "--attempts", "100000", "--workers", "2", "--chunk-size", "10000"], core),
                 ("hccgn_bounded_benchmark", [sys.executable, "scripts/benchmark_hccgn_work.py", "--attempts", "100000", "--start-nonce", "0"], core),
             ]
             for name, argv, cwd in commands:
+                if name == "bitcoin_reference_conformance" and not (root / "tools" / "bitcoin_reference.py").is_file():
+                    report["error"] = "Bitcoin reference verifier is missing from the integration workspace"
+                    break
                 if not cwd.is_dir():
                     report["error"] = f"required working directory missing for {name}: {cwd}"
                     break
