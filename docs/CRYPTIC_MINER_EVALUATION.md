@@ -52,9 +52,13 @@ Three workflow attempts (`46042592919`, `46163622258`, and `46163658641`) failed
 
 ## Bitcoin whitepaper reference-verification integration
 
-The integration workspace now contains `tools/bitcoin_reference.py` and
-`tools/test_bitcoin_reference.py`. The supervisor runs these conformance tests
-as a distinct stage between the upstream Python suite and Go conformance suite.
+The integration workspace now contains `tools/bitcoin_reference.py`,
+`tools/bitcoin_miner_adapter.py`, and `tools/test_bitcoin_reference.py`. The
+adapter invokes the pinned CRYPTIC SHA-256d finite-range scanner, then checks
+each returned candidate independently through both CRYPTIC's full-header
+verifier and the Bitcoin reference verifier. The supervisor runs the cross-check
+and reference conformance tests as a distinct stage between the upstream Python
+suite and Go conformance suite.
 
 Implemented reference checks:
 
@@ -64,7 +68,7 @@ Implemented reference checks:
 - Per-header chain-work calculation and parent-hash linkage checks.
 - Merkle branch inclusion verification using internal-order 32-byte hashes.
 - SPV-style inclusion plus confirmation-depth checks over a supplied PoW-linked header sequence.
-- Nakamoto's Poisson attacker-success approximation and a bounded confirmation-depth solver.
+- Nakamoto's Poisson attacker-success approximation and a bounded confirmation-depth solver.\n- A one-nonce Bitcoin genesis regression that cross-checks CRYPTIC's scanner and both independent verifiers.
 
 The integration deliberately does not port the pasted pure-Python wallet/transaction
 stack. Private-key generation, ECDSA signing, transaction broadcasting, wallet
@@ -85,8 +89,8 @@ check under the supplied chain, not a stand-alone guarantee of mainnet payment
 finality.
 
 The CRYPTIC `sha256d-80-v1` scanner remains the bounded work-search component.
-The new module independently checks Bitcoin header proof and inclusion
-semantics; it does not replace HCCGN-WORK/1 or four-lane SHA-256. All three
+The new adapter now connects that scanner to the independent Bitcoin reference
+checks for finite local ranges; it does not replace HCCGN-WORK/1 or four-lane SHA-256. All three
 profiles remain explicitly separated.
 
 ## Acceptance gates
