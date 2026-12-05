@@ -89,6 +89,11 @@ fun NexusMiningScreen() {
                 enabled = !busy && baseUrl.isNotBlank() && token.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
             ) { Text("RUN BIDIRECTIONAL ARX VERIFICATION") }
+            Button(
+                onClick = { runRequest { NexusMiningApi.solveHccgnCycle(baseUrl, token) } },
+                enabled = !busy && baseUrl.isNotBlank() && token.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("SOLVE + VERIFY HCCGN CYCLE") }
             if (busy) {
                 CircularProgressIndicator()
             }
@@ -96,7 +101,7 @@ fun NexusMiningScreen() {
             Text("GATEWAY RESPONSE", style = MaterialTheme.typography.titleSmall)
             Text(result, style = MaterialTheme.typography.bodySmall)
             Text(
-                "The ARX action verifies an exact reversible state round-trip. It does not claim an external blockchain share or payout.",
+                "ARX verifies exact reversible-state reconstruction. HCCGN returns a closed Hamiltonian cycle with independent graph validation. Neither response is represented as an external pool share.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
