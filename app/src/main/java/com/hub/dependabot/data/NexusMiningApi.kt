@@ -30,6 +30,15 @@ object NexusMiningApi {
         return request(baseUrl, bearerToken, "/api/nexus/solver/arx-roundtrip", "POST", body.toString())
     }
 
+    suspend fun solveHccgnCycle(
+        baseUrl: String,
+        bearerToken: String,
+        startVertex: Int = 0
+    ): String {
+        val body = JSONObject().put("startVertex", startVertex)
+        return request(baseUrl, bearerToken, "/api/nexus/solver/hccgn-cycle", "POST", body.toString())
+    }
+
     private suspend fun request(
         baseUrl: String,
         bearerToken: String,
