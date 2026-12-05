@@ -21,6 +21,7 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
     object Config : Screen("config", "Config YAML", Icons.Default.Code)
     object PRs : Screen("prs", "Pull Requests", Icons.Default.CallMerge)
     object UseCases : Screen("usecases", "Use Cases", Icons.Default.Info)
+    object NexusMining : Screen("nexus-mining", "NEXUS", Icons.Default.Security)
 }
 
 class MainActivity : ComponentActivity() {
@@ -29,14 +30,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             DependabotHubTheme {
-                var currentScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
+                var currentScreen by remember { mutableStateOf<Screen>(Screen.NexusMining) }
 
                 val items = listOf(
                     Screen.Dashboard,
                     Screen.Groups,
                     Screen.Config,
                     Screen.PRs,
-                    Screen.UseCases
+                    Screen.UseCases,
+                    Screen.NexusMining
                 )
 
                 Scaffold(
@@ -70,6 +72,7 @@ class MainActivity : ComponentActivity() {
                             is Screen.Config -> ConfigBuilderScreen()
                             is Screen.PRs -> PullRequestsScreen()
                             is Screen.UseCases -> UseCasesScreen()
+                            is Screen.NexusMining -> NexusMiningScreen()
                         }
                     }
                 }
